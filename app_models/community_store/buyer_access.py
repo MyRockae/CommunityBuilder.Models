@@ -37,27 +37,56 @@ def user_has_completed_course_purchase(user, course) -> bool:
     ).exists()
 
 
-def user_has_course_group_access(user, course, community) -> bool:
-    """Active CommunityGroupAccess overlap with course.community_groups (no membership required for the query)."""
-    if not user or not getattr(user, 'is_authenticated', False) or course is None:
-        return False
+def _active_course_group_access(user, course, community):
+    if not user or not getattr(user, 'is_authenticated', False) or course is None or community is None:
+        return CommunityGroupAccess.objects.none()
     group_ids = list(course.community_groups.values_list('id', flat=True))
     if not group_ids:
-        return False
+        return CommunityGroupAccess.objects.none()
     now = timezone.now()
-    return CommunityGroupAccess.objects.filter(
-        user=user,
-        community=community,
-        community_group_id__in=group_ids,
-        is_active=True,
-    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).exists()
+    return (
+        CommunityGroupAccess.objects.filter(
+            user=user,
+            community=community,
+            community_group_id__in=group_ids,
+            is_active=True,
+        )
+        .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+        .select_related('community_group')
+        .order_by('community_group__name', 'community_group_id')
+    )
+
+
+def user_has_course_group_access(user, course, community) -> bool:
+    """Active CommunityGroupAccess overlap with course.community_groups (no membership required for the query)."""
+    return _active_course_group_access(user, course, community).exists()
+
+
+def course_access_group_rows(course) -> list[dict]:
+    """Every group that grants classroom access to this course."""
+    if course is None:
+        return []
+    return [
+        {'id': group.id, 'name': group.name}
+        for group in course.community_groups.all().order_by('name', 'id')
+    ]
+
+
+def viewer_course_group_rows(user, course, community) -> list[dict]:
+    """Groups on this course that the viewer currently belongs to."""
+    return [
+        {'id': row.community_group_id, 'name': row.community_group.name}
+        for row in _active_course_group_access(user, course, community)
+    ]
 
 
 def user_owns_course(user, course, community) -> bool:
-    """Entitled via completed course purchase or active group access (owners checked separately by callers)."""
-    if user_has_completed_course_purchase(user, course):
-        return True
-    return user_has_course_group_access(user, course, community)
+    """Completed course purchase only. Group access does not own the product.
+
+    ``community`` is unused; callers still pass it, and owners are checked separately.
+    """
+    del community
+    return user_has_completed_course_purchase(user, course)
 
 
 def active_course_sale_product(course) -> StoreProduct | None:
@@ -89,7 +118,7 @@ def viewer_may_buy_store_product(product: StoreProduct, user, community) -> tupl
         if not authenticated:
             return False, 'Sign in to buy this course.'
         if user_owns_course(user, product.course, community):
-            return False, 'You already have access to this course.'
+            return False, 'You already own this course.'
         # Also reject duplicate purchase row
         if StorePurchase.objects.filter(
             product=product,
