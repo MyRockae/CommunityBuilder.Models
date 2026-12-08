@@ -32,6 +32,7 @@ class NotificationEvent(models.TextChoices):
     MARKETING_CAMPAIGN = 'marketing_campaign', 'Marketing campaign'
     BADGE_EARNED = 'badge_earned', 'Badge earned'
     DIRECT_MESSAGE = 'direct_message', 'Direct message'
+    POST_MENTION = 'post_mention', 'Post mention'
 
 
 class NotificationBatchStatus(models.TextChoices):
