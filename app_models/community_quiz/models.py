@@ -17,14 +17,21 @@ class SimpleQuiz(models.Model):
     title = models.CharField(max_length=255, help_text='Title of the quiz')
     description = models.TextField(blank=True, null=True, help_text='Description of the quiz')
     quiz_data = models.TextField(help_text='JSON string containing quiz questions and structure')
-    is_timed = models.BooleanField(default=False, help_text='Whether this quiz is timed (has a time limit)')
-    has_attempt_limit = models.BooleanField(default=False, help_text='Whether this quiz has a limit on the number of attempts')
-    max_attempts = models.PositiveIntegerField(null=True, blank=True, help_text='Maximum number of attempts allowed if has_attempt_limit is True')
+    max_attempts = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text='Maximum attempts per user (and per lesson placement when attached). Null means unlimited.',
+    )
+    retain_attempts_days = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text='How long to keep answer sheets. Null = later platform default. Not used until a Scheduler job exists.',
+    )
     community_groups = models.ManyToManyField(
         CommunityGroup,
         related_name='simple_quizzes',
         blank=True,
-        help_text='Community groups (tiers) that have access to this quiz. Owners and co-owners have access regardless of tier.',
+        help_text='Community groups that have standalone access. Empty = all members. Course attach is a union, not a replacement.',
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -37,7 +44,7 @@ class SimpleQuiz(models.Model):
 
     def clean(self):
         if self.max_attempts == 0:
-            self.has_attempt_limit = False
+            self.max_attempts = None
 
     def save(self, *args, **kwargs):
         self.clean()
@@ -117,6 +124,14 @@ class SimpleQuizSubmission(models.Model):
         on_delete=models.CASCADE,
         related_name='simple_quiz_submissions',
         help_text='User who submitted the quiz',
+    )
+    lesson_placement = models.ForeignKey(
+        'community_course_content.CourseLessonPlacement',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='quiz_submissions',
+        help_text='Syllabus row when taken on a lesson. Null for standalone (or legacy) attempts.',
     )
     submission_data = models.TextField(help_text='JSON string containing submission data with questions answered, correct/incorrect answers')
     score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, help_text='Score achieved (percentage)')

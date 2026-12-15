@@ -4,6 +4,7 @@ from django.utils import timezone
 from app_models.community.models import Community
 from app_models.community_course.models import Course
 from app_models.account.models import User
+from app_models.community_quiz.models import SimpleQuiz
 
 
 class LessonDefinition(models.Model):
@@ -14,6 +15,14 @@ class LessonDefinition(models.Model):
         on_delete=models.CASCADE,
         related_name='lesson_definitions',
         help_text='Community this lesson definition belongs to',
+    )
+    quiz = models.ForeignKey(
+        SimpleQuiz,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='attached_lessons',
+        help_text='Optional quiz attached to this lesson definition. One per definition; reuse allowed.',
     )
     title = models.CharField(max_length=255, help_text='Title of the lesson')
     description = models.TextField(blank=True, null=True, help_text='Description')
