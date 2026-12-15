@@ -11,6 +11,9 @@ def wipe_standalone_polls(apps, schema_editor):
 
 class Migration(migrations.Migration):
 
+    # DELETE on Poll fires FK cascade triggers; Postgres cannot ALTER in the same transaction.
+    atomic = False
+
     dependencies = [
         ('community_forum', '0004_rename_payment_plans_m2m_to_community_groups'),
         ('community_polls', '0005_poll_voting_settings'),
