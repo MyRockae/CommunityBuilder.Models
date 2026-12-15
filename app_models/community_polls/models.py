@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 from app_models.account.models import User
 from app_models.community_forum.models import Post
 
@@ -30,6 +31,21 @@ class Poll(models.Model):
         default=True,
         help_text='When true, vote tallies are visible to members',
     )
+    closed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text='When set, the poll no longer accepts votes',
+    )
+    closes_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text='Optional scheduled close time',
+    )
+    close_after_votes = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text='Optional unique-voter cap; poll closes when this many people have voted',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -41,6 +57,30 @@ class Poll(models.Model):
 
     def __str__(self):
         return self.title
+
+    def voter_count(self):
+        return self.votes.values('user_id').distinct().count()
+
+    def compute_is_closed(self, voter_count=None):
+        if self.closed_at:
+            return True
+        if self.closes_at and self.closes_at <= timezone.now():
+            return True
+        cap = self.close_after_votes
+        if cap:
+            n = voter_count if voter_count is not None else self.voter_count()
+            if n >= cap:
+                return True
+        return False
+
+    def ensure_closed_state(self):
+        if self.closed_at:
+            return True
+        if not self.compute_is_closed():
+            return False
+        self.closed_at = timezone.now()
+        self.save(update_fields=['closed_at', 'updated_at'])
+        return True
 
 
 class PollOption(models.Model):
