@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models.functions import Lower
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
@@ -60,10 +61,10 @@ class Community(models.Model):
         # Generate alias from name if not provided
         if not self.alias:
             base_alias = slugify(self.name)
-            # Ensure uniqueness
+            # Ensure uniqueness (case-insensitive: DBC and dbc are the same alias)
             alias = base_alias
             counter = 1
-            while Community.objects.filter(alias=alias).exists():
+            while Community.objects.filter(alias__iexact=alias).exclude(pk=self.pk).exists():
                 alias = f"{base_alias}-{counter}"
                 counter += 1
             self.alias = alias
@@ -75,6 +76,12 @@ class Community(models.Model):
         verbose_name = 'Community'
         verbose_name_plural = 'Communities'
         ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                Lower('alias'),
+                name='community_alias_lower_uniq',
+            ),
+        ]
 
 
 class CommunitySettings(models.Model):
