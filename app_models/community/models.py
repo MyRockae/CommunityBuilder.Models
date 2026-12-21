@@ -16,6 +16,15 @@ def _current_year():
     return timezone.now().year
 
 
+class CommunityMemberQuerySet(models.QuerySet):
+    def active(self):
+        return self.filter(left_at__isnull=True)
+
+
+class CommunityMemberManager(models.Manager.from_queryset(CommunityMemberQuerySet)):
+    pass
+
+
 class Community(models.Model):
     name = models.CharField(max_length=255)
     alias = models.SlugField(
@@ -178,6 +187,14 @@ class CommunityMember(models.Model):
         related_name='referred_community_members',
         help_text='Community referrer stamped once when this membership row is created.',
     )
+    left_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text='When the user left or was removed. Null means they are still in the community.',
+    )
+
+    objects = CommunityMemberManager()
 
     class Meta:
         db_table = 'CommunityMember'
@@ -187,13 +204,12 @@ class CommunityMember(models.Model):
         ordering = ['-joined_at']
 
     def clean(self):
-        """Validate that only one owner exists per community"""
+        """Validate that only one active owner exists per community"""
         from django.core.exceptions import ValidationError
         
-        # Only check if this is being set to owner
-        if self.role == 'owner':
-            # Check if there's already an owner in this community (excluding this instance)
-            existing_owner = CommunityMember.objects.filter(
+        # Only check if this is being set to owner while still in the community
+        if self.role == 'owner' and self.left_at is None:
+            existing_owner = CommunityMember.objects.active().filter(
                 community=self.community,
                 role='owner'
             ).exclude(pk=self.pk if self.pk else None).first()
