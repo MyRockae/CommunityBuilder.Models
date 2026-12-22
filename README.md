@@ -92,6 +92,7 @@ Imports: `from app_models.<app>.models import …`
 | `community_polls` | Poll, PollOption, PollVote |
 | `community_meetings` | Meeting, MeetingSeries (recurring template) |
 | `community_chat` | Conversation, ConversationParticipant, Message |
+| `companion_thread` | CompanionThread, CompanionMessage (Lexie history; not human chat) |
 | `community_wheel` | Retired; tables dropped in `0014_delete_wheel_models` || `community_publicfeeds` | PublicFeed, PublicFeedsAttachment, PublicFeedsLike |
 | `community_feedback` | CommunityFeedback (ratings + message per community) |
 | `community_leave_reason` | CommunityLeaveReason |
