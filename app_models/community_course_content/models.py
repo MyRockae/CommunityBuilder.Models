@@ -265,6 +265,45 @@ class LessonPlacementCompletion(models.Model):
         return f"{self.user_id} completed placement {self.placement_id}"
 
 
+class UserCourseWatch(models.Model):
+    """Last time this member opened a lesson in a course (continue-watching)."""
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='course_watches',
+        help_text='Member who opened a lesson',
+    )
+    course = models.ForeignKey(
+        Course,
+        on_delete=models.CASCADE,
+        related_name='user_watches',
+        help_text='Course that was opened',
+    )
+    last_placement = models.ForeignKey(
+        CourseLessonPlacement,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='user_watches',
+        help_text='Syllabus row last opened; null if that placement was deleted',
+    )
+    last_watched_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = 'UserCourseWatch'
+        verbose_name = 'User Course Watch'
+        verbose_name_plural = 'User Course Watches'
+        unique_together = [['user', 'course']]
+        ordering = ['-last_watched_at']
+        indexes = [
+            models.Index(fields=['user', '-last_watched_at'], name='ucw_user_watched_idx'),
+        ]
+
+    def __str__(self):
+        return f"{self.user_id} watched course {self.course_id}"
+
+
 class CourseCertificate(models.Model):
     """Stores certificates issued to users for completing all content in a course"""
 
