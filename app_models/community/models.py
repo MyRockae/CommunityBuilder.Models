@@ -426,6 +426,7 @@ class CommunityPlan(models.Model):
     community = models.ForeignKey(Community, on_delete=models.CASCADE, related_name='community_plans')
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True, null=True)
+    avatar_url = models.URLField(blank=True, null=True)
     benefits = models.JSONField(default=dict, blank=True)
     is_free = models.BooleanField(default=False)
     is_default = models.BooleanField(default=False)
