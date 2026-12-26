@@ -5,7 +5,7 @@ from django.db import models
 from django.utils import timezone
 from app_models.account.models import User
 from app_models.app_payments.models import PaymentGateway
-from app_models.community.models import Community, CommunityGroup
+from app_models.community.models import Community, CommunityGroup, CommunityPlan
 
 from app_models.app_subscription.entitlements import validate_tier_entitlements
 
@@ -256,17 +256,33 @@ class AppSubscription(models.Model):
 
 
 class CommunityMemberSubscription(models.Model):
-    """Billing record per member/community/tier (member → owner, with 2% platform fee). Multiple rows per member per community are allowed when they pay for different community_groups."""
+    """Billing record for a member's community membership plan."""
     STATUS_CHOICES = [
         ('pending', 'Pending Payment'),
         ('active', 'Active'),
         ('cancelled', 'Cancelled'),
         ('expired', 'Expired'),
+        ('superseded', 'Superseded'),
     ]
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='community_member_subscriptions', help_text='Member who has the subscription')
     community = models.ForeignKey(Community, on_delete=models.CASCADE, related_name='member_subscriptions', help_text='Community this subscription is for')
-    community_group = models.ForeignKey(CommunityGroup, on_delete=models.CASCADE, related_name='member_subscriptions', help_text='Community group (tier) the member is subscribed to')
+    community_plan = models.ForeignKey(
+        CommunityPlan,
+        on_delete=models.PROTECT,
+        related_name='member_subscriptions',
+        null=True,
+        blank=True,
+        help_text='Membership plan this subscription is for. Required for new rows.',
+    )
+    community_group = models.ForeignKey(
+        CommunityGroup,
+        on_delete=models.CASCADE,
+        related_name='member_subscriptions',
+        null=True,
+        blank=True,
+        help_text='Historical group tier for leftover rows.',
+    )
 
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', help_text='Current status of the subscription')
     is_trial = models.BooleanField(
@@ -306,15 +322,20 @@ class CommunityMemberSubscription(models.Model):
         db_table = 'CommunityMemberSubscription'
         verbose_name = 'Community Member Subscription'
         verbose_name_plural = 'Community Member Subscriptions'
-        unique_together = ['user', 'community', 'community_group']
         ordering = ['-created_at']
         indexes = [
             models.Index(fields=['user', 'community', 'status']),
             models.Index(fields=['status', 'expires_at']),
         ]
+        # One entitled plan per member/community is enforced in application
+        # transactions. A DB unique constraint is deferred until leftover
+        # multi-group subscriptions have been reviewed.
 
     def __str__(self):
-        return f"{self.user.email} - {self.community.name} - {self.community_group.name}"
+        plan_name = self.community_plan.name if self.community_plan_id else (
+            self.community_group.name if self.community_group_id else 'plan'
+        )
+        return f"{self.user.email} - {self.community.name} - {plan_name}"
 
     def is_active(self):
         if self.status != 'active':

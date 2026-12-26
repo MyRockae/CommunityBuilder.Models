@@ -1,7 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
-from app_models.community.models import Community, CommunityGroup
+from app_models.community.models import Community, CommunityGroup, CommunityPlan
 from app_models.account.models import User
 from app_models.community_store.models import ConferenceRoomSource
 
@@ -93,6 +93,12 @@ class MeetingSeries(models.Model):
         related_name='meeting_series',
         blank=True,
         help_text='Community groups (tiers) that have access to this series',
+    )
+    community_plans = models.ManyToManyField(
+        CommunityPlan,
+        related_name='meeting_series',
+        blank=True,
+        help_text='Membership plans that have direct access to this series',
     )
     attendees = models.ManyToManyField(
         User,
@@ -207,6 +213,7 @@ class Meeting(models.Model):
         help_text='Stable ordering within a series (e.g. 1-based occurrence index)',
     )
     community_groups = models.ManyToManyField(CommunityGroup, related_name='meetings', blank=True, help_text='Community groups (tiers) that have access to this meeting')
+    community_plans = models.ManyToManyField(CommunityPlan, related_name='meetings', blank=True, help_text='Membership plans that have direct access to this meeting')
     attendees = models.ManyToManyField(User, related_name='meetings_attending', blank=True, help_text='Users invited to the meeting')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -223,3 +230,9 @@ class Meeting(models.Model):
 
     def __str__(self):
         return f"{self.title} - {self.community.name}"
+
+
+from app_models.community.assignment_validation import connect_feature_assignment_signals
+
+connect_feature_assignment_signals(MeetingSeries)
+connect_feature_assignment_signals(Meeting)

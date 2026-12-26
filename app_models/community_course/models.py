@@ -2,7 +2,7 @@ from django.db import models
 from django.core.validators import MinValueValidator, MaxValueValidator
 from django.utils import timezone
 from app_models.account.models import User
-from app_models.community.models import Community, CommunityGroup
+from app_models.community.models import Community, CommunityGroup, CommunityPlan
 from app_models.shared.validators import slug_username_validator
 
 
@@ -18,6 +18,7 @@ class Course(models.Model):
     description = models.TextField(blank=True, null=True, help_text='Description of the course')
     banner_url = models.URLField(blank=True, null=True, help_text='URL of the course banner image')
     community_groups = models.ManyToManyField(CommunityGroup, related_name='courses', blank=True, help_text='Community groups (tiers) that have access to this course')
+    community_plans = models.ManyToManyField(CommunityPlan, related_name='courses', blank=True, help_text='Membership plans that have direct access to this course')
     enforce_progression = models.BooleanField(default=False, help_text='If True, users must complete content in order (one at a time). Owners/moderators can view all content regardless.')
     issue_certificate = models.BooleanField(default=False, help_text='If True, users will receive a certificate when all content in the course is completed')
     is_downloadable = models.BooleanField(
@@ -132,6 +133,12 @@ class CourseBundle(models.Model):
         blank=True,
         help_text='Community groups (tiers) that have access to this classroom',
     )
+    community_plans = models.ManyToManyField(
+        CommunityPlan,
+        related_name='course_bundles',
+        blank=True,
+        help_text='Membership plans that have direct access to this classroom',
+    )
     is_published = models.BooleanField(
         default=False,
         help_text='If True, the classroom is visible/published to members',
@@ -203,3 +210,9 @@ class CourseBundleItem(models.Model):
 
     def __str__(self):
         return f"{self.bundle_id}: {self.course_id} @ {self.order}"
+
+
+from app_models.community.assignment_validation import connect_feature_assignment_signals
+
+connect_feature_assignment_signals(Course)
+connect_feature_assignment_signals(CourseBundle)

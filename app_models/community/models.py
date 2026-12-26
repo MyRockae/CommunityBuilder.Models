@@ -148,12 +148,26 @@ class CommunityMember(models.Model):
         ('moderator', 'Moderator'),
         ('contributor', 'Contributor'),
         ('member', 'Member'),
-        ('applicant', 'Applicant'),
+    ]
+    STATUS_PENDING_APPROVAL = 'pending_approval'
+    STATUS_PENDING_PLAN = 'pending_plan'
+    STATUS_ACTIVE = 'active'
+    STATUS_CHOICES = [
+        (STATUS_PENDING_APPROVAL, 'Awaiting approval'),
+        (STATUS_PENDING_PLAN, 'Choose a plan'),
+        (STATUS_ACTIVE, 'Active'),
     ]
     
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='community_memberships')
     community = models.ForeignKey(Community, on_delete=models.CASCADE, related_name='community_members')
-    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='applicant')
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='member')
+    status = models.CharField(
+        max_length=32,
+        choices=STATUS_CHOICES,
+        default=STATUS_ACTIVE,
+        db_index=True,
+        help_text='Membership lifecycle: pending_approval, pending_plan, or active. Blocked is tracked separately.',
+    )
     joined_at = models.DateTimeField(auto_now_add=True)
     approved_at = models.DateTimeField(null=True, blank=True)
     approved_by = models.ForeignKey(
@@ -162,7 +176,7 @@ class CommunityMember(models.Model):
         null=True, 
         blank=True, 
         related_name='approved_memberships',
-        help_text='User who approved this membership (for applicants)'
+        help_text='User who approved this membership (for join requests)'
     )
     is_blocked = models.BooleanField(default=False, help_text='Whether the user is blocked from the community')
     blocked_at = models.DateTimeField(null=True, blank=True)
@@ -285,12 +299,9 @@ class CommunityGroup(models.Model):
         CUSTOM = 'custom', 'Custom'
 
     """
-    Access tier for a community (formerly PaymentPlan).
-    Whether the tier is free or paid is determined by CommunityGroupPrice rows: a tier is free when it has
-    no price row with amount > 0 (or no rows at all). Gateway-specific amounts live on CommunityGroupPrice.
-
-    For paid tiers, billing cadence is one of: monthly, yearly, lifetime, or custom (fixed start/end window;
-    one-off payment for that window). Recurring renewal must be implemented at the payment layer.
+    Access bucket for community content (courses, forums, resources, quizzes, meetings).
+    Membership plans sell access; groups no longer act as the priced product.
+    Historical billing fields remain for leftover rows and are not required for new groups.
     """
     community = models.ForeignKey(Community, on_delete=models.CASCADE, related_name='community_groups')
     name = models.CharField(max_length=255, help_text='Name of the group tier (e.g., "Standard", "Premium", "Enterprise")')
@@ -405,10 +416,193 @@ class CommunityGroupPrice(models.Model):
         return f'{self.community_group_id} {self.currency} {self.amount}'
 
 
+class CommunityPlan(models.Model):
+    class BillingPeriod(models.TextChoices):
+        MONTHLY = 'monthly', 'Monthly'
+        YEARLY = 'yearly', 'Yearly'
+        LIFETIME = 'lifetime', 'Lifetime'
+        CUSTOM = 'custom', 'Custom'
+
+    community = models.ForeignKey(Community, on_delete=models.CASCADE, related_name='community_plans')
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True, null=True)
+    benefits = models.JSONField(default=dict, blank=True)
+    is_free = models.BooleanField(default=False)
+    is_default = models.BooleanField(default=False)
+    is_draft = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=False)
+    is_archived = models.BooleanField(default=False)
+    is_recommended = models.BooleanField(default=False)
+    display_order = models.PositiveIntegerField(default=0)
+    billing_period = models.CharField(
+        max_length=20,
+        choices=BillingPeriod.choices,
+        default=BillingPeriod.MONTHLY,
+    )
+    custom_period_start_at = models.DateTimeField(null=True, blank=True)
+    custom_period_end_at = models.DateTimeField(null=True, blank=True)
+    trial_days = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text='Optional free trial length in days for paid plans. Null or 0 means no trial.',
+    )
+    referral_bonus_enabled = models.BooleanField(default=False)
+    referral_bonus_percent = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        default=Decimal('0.00'),
+        validators=[MinValueValidator(Decimal('0.00')), MaxValueValidator(Decimal('50.00'))],
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'CommunityPlan'
+        verbose_name = 'Community plan'
+        verbose_name_plural = 'Community plans'
+        unique_together = ['community', 'name']
+        ordering = ['display_order', 'created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['community'],
+                condition=models.Q(is_default=True, is_archived=False),
+                name='communityplan_one_default_per_community',
+            ),
+            models.UniqueConstraint(
+                fields=['community'],
+                condition=models.Q(is_recommended=True, is_archived=False),
+                name='communityplan_one_recommended_per_community',
+            ),
+        ]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if self.is_archived and self.is_active:
+            raise ValidationError('Archived plans cannot be active.')
+        if self.is_free and self.trial_days:
+            raise ValidationError('Free plans cannot offer a trial.')
+        if self.billing_period == self.BillingPeriod.CUSTOM:
+            if not self.custom_period_start_at or not self.custom_period_end_at:
+                raise ValidationError('Custom billing period requires custom_period_start_at and custom_period_end_at.')
+            if self.custom_period_end_at <= self.custom_period_start_at:
+                raise ValidationError('custom_period_end_at must be greater than custom_period_start_at.')
+        elif self.custom_period_start_at or self.custom_period_end_at:
+            raise ValidationError('custom_period_start_at/custom_period_end_at are only allowed when billing_period is custom.')
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def has_linked_group(self):
+        return self.plan_groups.exists()
+
+    def has_valid_price(self):
+        return self.prices.filter(amount__gt=0).exists()
+
+    def has_direct_feature(self):
+        return (
+            self.courses.exists()
+            or self.course_bundles.exists()
+            or self.forums.exists()
+            or self.simple_quizzes.exists()
+            or self.meeting_series.exists()
+            or self.meetings.exists()
+            or self.resources.exists()
+        )
+
+    def is_empty_catalog(self):
+        return (not self.has_linked_group()) and (not self.has_direct_feature())
+
+    def can_publish(self):
+        if not self.is_free and not self.has_valid_price():
+            return False, 'A paid plan needs at least one valid price before it can be published.'
+        return True, None
+
+    def is_enrollable(self):
+        return (not self.is_draft) and self.is_active and (not self.is_archived)
+
+    def __str__(self):
+        return f'{self.name} - {self.community.name}'
+
+
+class CommunityPlanPrice(models.Model):
+    community_plan = models.ForeignKey(
+        CommunityPlan,
+        on_delete=models.CASCADE,
+        related_name='prices',
+    )
+    currency = models.CharField(max_length=3)
+    billing_period = models.CharField(
+        max_length=20,
+        choices=CommunityPlan.BillingPeriod.choices,
+        default=CommunityPlan.BillingPeriod.MONTHLY,
+    )
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'CommunityPlanPrice'
+        verbose_name = 'Community plan price'
+        verbose_name_plural = 'Community plan prices'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['community_plan', 'currency', 'billing_period'],
+                name='communityplanprice_unique_plan_currency_period',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.community_plan_id} {self.currency} {self.billing_period} {self.amount}'
+
+
+class CommunityPlanGroup(models.Model):
+    community_plan = models.ForeignKey(
+        CommunityPlan,
+        on_delete=models.CASCADE,
+        related_name='plan_groups',
+    )
+    community_group = models.ForeignKey(
+        CommunityGroup,
+        on_delete=models.CASCADE,
+        related_name='plan_links',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'CommunityPlanGroup'
+        verbose_name = 'Community plan group'
+        verbose_name_plural = 'Community plan groups'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['community_plan', 'community_group'],
+                name='communityplangroup_unique_plan_group',
+            ),
+        ]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        if (
+            self.community_plan_id
+            and self.community_group_id
+            and self.community_plan.community_id != self.community_group.community_id
+        ):
+            raise ValidationError('Plan and group must belong to the same community.')
+
+    def save(self, *args, **kwargs):
+        self.clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f'{self.community_plan_id} -> {self.community_group_id}'
+
+
 class CommunityGroupAccess(models.Model):
     """
-    Which user has access to which community tier (formerly UserPaymentPlan).
-    For paid communities, billing truth is CommunityMemberSubscription; keep dates in sync via API.
+    Manual or complimentary group access. Plan-derived groups are resolved from the
+    member's active CommunityMemberSubscription and CommunityPlanGroup links.
     """
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='community_group_accesses')
     community = models.ForeignKey(Community, on_delete=models.CASCADE, related_name='community_group_access_entries')
@@ -701,17 +895,21 @@ class CompanionMemberRequest(models.Model):
         return f'{self.request_type} {self.topic} ({self.community_id})'
 
 
-# Signal to create default "hobby plan" when a community is created
+# Signal to create the default access group and Free membership plan
 @receiver(post_save, sender=Community)
 def create_default_community_group(sender, instance, created, **kwargs):
-    """Create a default free 'hobby plan' tier when a community is created"""
+    """Create a published Free plan when a community is created. Groups are optional."""
     if created:
-        CommunityGroup.objects.create(
+        CommunityPlan.objects.create(
             community=instance,
-            name='hobby plan',
-            description='Default free tier for the community',
-            billing_period=CommunityGroup.BillingPeriod.LIFETIME,
+            name='Free',
+            description='Default free membership plan',
+            is_free=True,
+            is_default=True,
+            is_draft=False,
             is_active=True,
+            is_archived=False,
+            billing_period=CommunityPlan.BillingPeriod.LIFETIME,
         )
 
 

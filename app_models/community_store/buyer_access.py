@@ -6,6 +6,10 @@ from django.db.models import Q
 from django.utils import timezone
 
 from app_models.community.models import CommunityMember, CommunityGroupAccess
+from app_models.community.membership_access import (
+    get_effective_group_ids,
+    member_has_feature_assignment_access,
+)
 from app_models.community_store.models import (
     StoreBuyerAudience,
     StoreProduct,
@@ -21,7 +25,7 @@ def is_approved_community_member(user, community) -> bool:
         membership = community.community_members.get(user=user)
     except CommunityMember.DoesNotExist:
         return False
-    if membership.is_blocked or membership.role == 'applicant':
+    if membership.is_blocked or membership.status == CommunityMember.STATUS_PENDING_APPROVAL:
         return False
     return True
 
@@ -37,29 +41,18 @@ def user_has_completed_course_purchase(user, course) -> bool:
     ).exists()
 
 
-def _active_course_group_access(user, course, community):
+def _viewer_course_group_ids(user, course, community):
     if not user or not getattr(user, 'is_authenticated', False) or course is None or community is None:
-        return CommunityGroupAccess.objects.none()
+        return []
     group_ids = list(course.community_groups.values_list('id', flat=True))
     if not group_ids:
-        return CommunityGroupAccess.objects.none()
-    now = timezone.now()
-    return (
-        CommunityGroupAccess.objects.filter(
-            user=user,
-            community=community,
-            community_group_id__in=group_ids,
-            is_active=True,
-        )
-        .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
-        .select_related('community_group')
-        .order_by('community_group__name', 'community_group_id')
-    )
+        return []
+    return list(set(get_effective_group_ids(user, community)).intersection(group_ids))
 
 
 def user_has_course_group_access(user, course, community) -> bool:
-    """Active CommunityGroupAccess overlap with course.community_groups (no membership required for the query)."""
-    return _active_course_group_access(user, course, community).exists()
+    """Direct plan link, plan-derived group, or complimentary group overlap."""
+    return member_has_feature_assignment_access(course, user, community)
 
 
 def course_access_group_rows(course) -> list[dict]:
@@ -74,9 +67,12 @@ def course_access_group_rows(course) -> list[dict]:
 
 def viewer_course_group_rows(user, course, community) -> list[dict]:
     """Groups on this course that the viewer currently belongs to."""
+    from app_models.community.models import CommunityGroup
+
+    ids = _viewer_course_group_ids(user, course, community)
     return [
-        {'id': row.community_group_id, 'name': row.community_group.name}
-        for row in _active_course_group_access(user, course, community)
+        {'id': group.id, 'name': group.name}
+        for group in CommunityGroup.objects.filter(id__in=ids).order_by('name', 'id')
     ]
 
 

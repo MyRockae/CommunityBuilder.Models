@@ -1,5 +1,5 @@
 from django.db import models
-from app_models.community.models import Community, CommunityGroup
+from app_models.community.models import Community, CommunityGroup, CommunityPlan
 from app_models.account.models import User
 
 
@@ -33,6 +33,12 @@ class SimpleQuiz(models.Model):
         blank=True,
         help_text='Community groups that have standalone access. Empty = all members. Course attach is a union, not a replacement.',
     )
+    community_plans = models.ManyToManyField(
+        CommunityPlan,
+        related_name='simple_quizzes',
+        blank=True,
+        help_text='Membership plans that have direct standalone access to this quiz.',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -44,7 +50,7 @@ class SimpleQuiz(models.Model):
 
     def clean(self):
         if self.max_attempts == 0:
-            self.max_attempts = None
+            self.has_attempt_limit = False
 
     def save(self, *args, **kwargs):
         self.clean()
@@ -150,3 +156,8 @@ class SimpleQuizSubmission(models.Model):
     def __str__(self):
         title = self.quiz_title_snapshot or (self.quiz.title if self.quiz else 'Deleted quiz')
         return f"{self.user.email} - {title} - {self.created_at}"
+
+
+from app_models.community.assignment_validation import connect_feature_assignment_signals
+
+connect_feature_assignment_signals(SimpleQuiz)

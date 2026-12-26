@@ -2,7 +2,7 @@ from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from app_models.account.models import User
-from app_models.community.models import Community, CommunityGroup
+from app_models.community.models import Community, CommunityGroup, CommunityPlan
 
 class Forum(models.Model):
     """Forum model for community - each community can have multiple forums"""
@@ -11,6 +11,7 @@ class Forum(models.Model):
     description = models.TextField(blank=True, null=True, help_text='Description of the forum')
     restrict_posting_to_owners_moderators = models.BooleanField(default=False, help_text='If true, only owners and moderators can post on this forum. If false, all members can post.')
     community_groups = models.ManyToManyField(CommunityGroup, related_name='forums', blank=True, help_text='Community groups (tiers) that have access to this forum')
+    community_plans = models.ManyToManyField(CommunityPlan, related_name='forums', blank=True, help_text='Membership plans that have direct access to this forum')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
@@ -94,3 +95,8 @@ def create_town_hall_forum(sender, instance, created, **kwargs):
                 'restrict_posting_to_owners_moderators': False
             }
         )
+
+
+from app_models.community.assignment_validation import connect_feature_assignment_signals
+
+connect_feature_assignment_signals(Forum)

@@ -1,7 +1,7 @@
 from django.db import models
 from django.utils import timezone
 from app_models.account.models import User
-from app_models.community.models import Community, CommunityGroup
+from app_models.community.models import Community, CommunityGroup, CommunityPlan
 from app_models.shared.validators import slug_username_validator
 
 
@@ -94,6 +94,12 @@ class Resource(models.Model):
         related_name='resources',
         blank=True,
         help_text='Community groups (tiers) that have access to this resource. Zero or many.',
+    )
+    community_plans = models.ManyToManyField(
+        CommunityPlan,
+        related_name='resources',
+        blank=True,
+        help_text='Membership plans that have direct access to this resource.',
     )
     is_active = models.BooleanField(
         default=True,
@@ -232,3 +238,8 @@ class ResourceContent(models.Model):
 
     def __str__(self):
         return f"{self.title} - {self.resource.friendly_name}"
+
+
+from app_models.community.assignment_validation import connect_feature_assignment_signals
+
+connect_feature_assignment_signals(Resource)
