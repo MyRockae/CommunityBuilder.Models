@@ -1,4 +1,4 @@
-"""Convert leftover paid groups into membership plans, then delete every group."""
+"""Historical converter used exclusively by migration 0040. Do not call at runtime."""
 
 from __future__ import annotations
 
@@ -16,37 +16,7 @@ FEATURE_LINKS = (
 
 def _models(apps=None):
     if apps is None:
-        from app_models.app_subscription.models import CommunityMemberSubscription
-        from app_models.community.models import (
-            Community,
-            CommunityGroup,
-            CommunityGroupPrice,
-            CommunityMember,
-            CommunityPlan,
-            CommunityPlanPrice,
-        )
-        from app_models.community_course.models import Course, CourseBundle
-        from app_models.community_forum.models import Forum
-        from app_models.community_meetings.models import Meeting, MeetingSeries
-        from app_models.community_quiz.models import SimpleQuiz
-        from app_models.community_resource.models import Resource
-
-        return {
-            'Community': Community,
-            'CommunityGroup': CommunityGroup,
-            'CommunityGroupPrice': CommunityGroupPrice,
-            'CommunityMember': CommunityMember,
-            'CommunityPlan': CommunityPlan,
-            'CommunityPlanPrice': CommunityPlanPrice,
-            'CommunityMemberSubscription': CommunityMemberSubscription,
-            'Course': Course,
-            'CourseBundle': CourseBundle,
-            'Forum': Forum,
-            'SimpleQuiz': SimpleQuiz,
-            'MeetingSeries': MeetingSeries,
-            'Meeting': Meeting,
-            'Resource': Resource,
-        }
+        raise RuntimeError('This historical converter may only run with migration-state models.')
     return {
         'Community': apps.get_model('community', 'Community'),
         'CommunityGroup': apps.get_model('community', 'CommunityGroup'),

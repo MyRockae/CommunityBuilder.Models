@@ -153,8 +153,8 @@ class UserWallet(models.Model):
 
 def _userearning_kind_subject_check_constraint():
     q = (
-        Q(kind='community_group', community_group__isnull=False, store_product__isnull=True)
-        | Q(kind='store_product', store_product__isnull=False, community_group__isnull=True)
+        Q(kind='community_plan', community_plan__isnull=False, store_product__isnull=True)
+        | Q(kind='store_product', store_product__isnull=False, community_plan__isnull=True)
     )
     name = 'userearning_kind_matches_subject'
     if django.VERSION >= (5, 2):
@@ -168,10 +168,10 @@ class UserEarning(models.Model):
     One row per PaymentTransaction; group commissions also at most one per subscription.
     """
 
-    KIND_COMMUNITY_GROUP = 'community_group'
+    KIND_COMMUNITY_PLAN = 'community_plan'
     KIND_STORE_PRODUCT = 'store_product'
     KIND_CHOICES = [
-        (KIND_COMMUNITY_GROUP, 'Community group'),
+        (KIND_COMMUNITY_PLAN, 'Membership plan'),
         (KIND_STORE_PRODUCT, 'Store product'),
     ]
 
@@ -238,13 +238,13 @@ class UserEarning(models.Model):
         related_name='referral_earnings',
         help_text='Community the referred payment belonged to',
     )
-    community_group = models.ForeignKey(
-        'community.CommunityGroup',
-        on_delete=models.SET_NULL,
+    community_plan = models.ForeignKey(
+        'community.CommunityPlan',
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name='referral_earnings',
-        help_text='Set when kind is community_group',
+        help_text='Set when kind is community_plan',
     )
     store_product = models.ForeignKey(
         'community_store.StoreProduct',
@@ -260,7 +260,7 @@ class UserEarning(models.Model):
         null=True,
         blank=True,
         related_name='referral_earnings',
-        help_text='Group subscription this commission is tied to (first payment only)',
+        help_text='Plan subscription this commission is tied to (first payment only)',
     )
     transferred_to_user = models.BooleanField(
         default=False,

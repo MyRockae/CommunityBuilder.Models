@@ -93,8 +93,8 @@ def annotate_source(qs: QuerySet) -> QuerySet:
 def marketplace_title(tx: PaymentTransaction) -> str:
     if tx.transaction_type == _TX_MEMBERSHIP:
         sub = tx.community_member_subscription
-        group = getattr(sub, 'community_group', None) if sub else None
-        return (group.name if group else '') or 'Membership'
+        plan = getattr(sub, 'community_plan', None) if sub else None
+        return (plan.name if plan else '') or 'Membership'
     if tx.transaction_type == _TX_STORE:
         purchase = tx.store_purchase
         product = getattr(purchase, 'product', None) if purchase else None
@@ -113,7 +113,7 @@ def marketplace_title(tx: PaymentTransaction) -> str:
 
 MARKETPLACE_SELECT_RELATED = (
     'community_member_subscription__user',
-    'community_member_subscription__community_group',
+    'community_member_subscription__community_plan',
     'store_purchase__product',
     'event_registration__event',
 )

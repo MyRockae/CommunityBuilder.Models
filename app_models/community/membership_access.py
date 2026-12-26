@@ -133,7 +133,7 @@ def get_effective_group_ids(user, community, membership=None):
         from app_models.community.models import CommunityGroup
 
         return list(
-            CommunityGroup.objects.filter(community=community, is_active=True).values_list(
+            CommunityGroup.objects.filter(community=community).values_list(
                 'id', flat=True
             )
         )
