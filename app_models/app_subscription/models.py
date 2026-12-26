@@ -5,7 +5,7 @@ from django.db import models
 from django.utils import timezone
 from app_models.account.models import User
 from app_models.app_payments.models import PaymentGateway
-from app_models.community.models import Community, CommunityGroup, CommunityPlan
+from app_models.community.models import Community, CommunityPlan
 
 from app_models.app_subscription.entitlements import validate_tier_entitlements
 
@@ -275,15 +275,6 @@ class CommunityMemberSubscription(models.Model):
         blank=True,
         help_text='Membership plan this subscription is for. Required for new rows.',
     )
-    community_group = models.ForeignKey(
-        CommunityGroup,
-        on_delete=models.CASCADE,
-        related_name='member_subscriptions',
-        null=True,
-        blank=True,
-        help_text='Historical group tier for leftover rows.',
-    )
-
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending', help_text='Current status of the subscription')
     is_trial = models.BooleanField(
         default=False,
@@ -332,9 +323,7 @@ class CommunityMemberSubscription(models.Model):
         # multi-group subscriptions have been reviewed.
 
     def __str__(self):
-        plan_name = self.community_plan.name if self.community_plan_id else (
-            self.community_group.name if self.community_group_id else 'plan'
-        )
+        plan_name = self.community_plan.name if self.community_plan_id else 'plan'
         return f"{self.user.email} - {self.community.name} - {plan_name}"
 
     def is_active(self):

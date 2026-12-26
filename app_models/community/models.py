@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
-from django.db.models.signals import post_delete, post_save
+from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.utils import timezone
 from django.utils.text import slugify
@@ -292,62 +292,11 @@ class CommunityView(models.Model):
         return f"{viewer} viewed {self.community.name} at {self.viewed_at}"
 
 class CommunityGroup(models.Model):
-    class BillingPeriod(models.TextChoices):
-        MONTHLY = 'monthly', 'Monthly'
-        YEARLY = 'yearly', 'Yearly'
-        LIFETIME = 'lifetime', 'Lifetime'
-        CUSTOM = 'custom', 'Custom'
+    """Reusable content container. Membership plans, not groups, are sold."""
 
-    """
-    Access bucket for community content (courses, forums, resources, quizzes, meetings).
-    Membership plans sell access; groups no longer act as the priced product.
-    Historical billing fields remain for leftover rows and are not required for new groups.
-    """
     community = models.ForeignKey(Community, on_delete=models.CASCADE, related_name='community_groups')
-    name = models.CharField(max_length=255, help_text='Name of the group tier (e.g., "Standard", "Premium", "Enterprise")')
-    description = models.TextField(blank=True, null=True, help_text='Description of what this tier offers')
-    avatar_url = models.URLField(blank=True, null=True)
-    billing_period = models.CharField(
-        max_length=20,
-        choices=BillingPeriod.choices,
-        default=BillingPeriod.MONTHLY,
-        help_text='Billing cadence for paid tiers: monthly, yearly, lifetime, or custom fixed date range.',
-    )
-    custom_period_start_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text='Fixed access window start for custom billing period tiers.',
-    )
-    custom_period_end_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text='Fixed access window end for custom billing period tiers.',
-    )
-    offerings = models.JSONField(default=dict, blank=True, help_text='JSON field to store tier offerings/features')
-    is_active = models.BooleanField(default=True, help_text='Whether this tier is currently active and available')
-    is_closed = models.BooleanField(
-        default=False,
-        help_text=(
-            'If true, self-serve subscribe requires an approved CommunityGroupJoinRequest for this tier; '
-            'legacy members with CommunityGroupAccess may auto-approve on subscribe per payment rules.'
-        ),
-    )
-    trial_days = models.PositiveIntegerField(
-        null=True,
-        blank=True,
-        help_text='Optional free trial length in days for paid tiers. Null or 0 means no trial.',
-    )
-    referral_bonus_enabled = models.BooleanField(
-        default=False,
-        help_text='If true, the community referrer may earn on the referred member’s first paid group charge.',
-    )
-    referral_bonus_percent = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        default=Decimal('0.00'),
-        validators=[MinValueValidator(Decimal('0.00')), MaxValueValidator(Decimal('50.00'))],
-        help_text='Percent of community_amount (list price) paid to the referrer. Max 50.',
-    )
+    name = models.CharField(max_length=255, help_text='Name of the content group')
+    description = models.TextField(blank=True, null=True, help_text='Optional description of the group')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -358,62 +307,8 @@ class CommunityGroup(models.Model):
         unique_together = ['community', 'name']
         ordering = ['created_at']
 
-    def clean(self):
-        from django.core.exceptions import ValidationError
-
-        if self.billing_period == self.BillingPeriod.CUSTOM:
-            if not self.custom_period_start_at or not self.custom_period_end_at:
-                raise ValidationError('Custom billing period requires custom_period_start_at and custom_period_end_at.')
-            if self.custom_period_end_at <= self.custom_period_start_at:
-                raise ValidationError('custom_period_end_at must be greater than custom_period_start_at.')
-        elif self.custom_period_start_at or self.custom_period_end_at:
-            raise ValidationError('custom_period_start_at/custom_period_end_at are only allowed when billing_period is custom.')
-
-    def save(self, *args, **kwargs):
-        self.clean()
-        super().save(*args, **kwargs)
-
     def __str__(self):
         return f"{self.name} - {self.community.name}"
-
-
-class CommunityGroupPrice(models.Model):
-    """
-    List price for a community group (paid tier) in one ISO 4217 currency.
-    Used for gateway-aware checkout (e.g. USD/Stripe vs NGN/Paystack), mirroring AppSubscriptionTierPrice.
-    """
-
-    community_group = models.ForeignKey(
-        CommunityGroup,
-        on_delete=models.CASCADE,
-        related_name='prices',
-        help_text='Community group tier this price applies to',
-    )
-    currency = models.CharField(
-        max_length=3,
-        help_text='ISO 4217 code (e.g. USD, NGN, GHS, ZAR)',
-    )
-    amount = models.DecimalField(
-        max_digits=10,
-        decimal_places=2,
-        help_text='Fee in major units of this currency',
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        db_table = 'CommunityGroupPrice'
-        verbose_name = 'Community group price'
-        verbose_name_plural = 'Community group prices'
-        constraints = [
-            models.UniqueConstraint(
-                fields=['community_group', 'currency'],
-                name='commgroupprice_unique_group_currency',
-            ),
-        ]
-
-    def __str__(self):
-        return f'{self.community_group_id} {self.currency} {self.amount}'
 
 
 class CommunityPlan(models.Model):
@@ -623,64 +518,6 @@ class CommunityGroupAccess(models.Model):
         return f"{self.user.email} - {self.community_group.name} ({self.community.name})"
 
 
-class CommunityGroupJoinRequest(models.Model):
-    """
-    Member request to join a closed community tier (CommunityGroup).
-    Owner/co-owner approve or reject; Payment subscribe gates on approved rows for is_closed tiers.
-    """
-
-    STATUS_PENDING = 'pending'
-    STATUS_APPROVED = 'approved'
-    STATUS_REJECTED = 'rejected'
-    STATUS_CANCELLED = 'cancelled'
-    STATUS_CHOICES = [
-        (STATUS_PENDING, 'Pending'),
-        (STATUS_APPROVED, 'Approved'),
-        (STATUS_REJECTED, 'Rejected'),
-        (STATUS_CANCELLED, 'Cancelled'),
-    ]
-
-    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='community_group_join_requests')
-    community = models.ForeignKey(Community, on_delete=models.CASCADE, related_name='community_group_join_requests')
-    community_group = models.ForeignKey(
-        CommunityGroup,
-        on_delete=models.CASCADE,
-        related_name='join_requests',
-        help_text='Tier this request applies to; CASCADE removes requests when the tier is hard-deleted.',
-    )
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
-    message = models.TextField(blank=True, null=True, help_text='Optional note from the member')
-    source = models.CharField(
-        max_length=64,
-        blank=True,
-        null=True,
-        help_text='Optional audit tag (e.g. owner_grant, subscribe_auto_legacy)',
-    )
-    created_at = models.DateTimeField(auto_now_add=True)
-    resolved_at = models.DateTimeField(null=True, blank=True)
-    resolved_by = models.ForeignKey(
-        User,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name='resolved_community_group_join_requests',
-        help_text='Owner/co-owner who approved or rejected; null for system-created rows',
-    )
-
-    class Meta:
-        db_table = 'CommunityGroupJoinRequest'
-        verbose_name = 'Community group join request'
-        verbose_name_plural = 'Community group join requests'
-        ordering = ['-created_at']
-        indexes = [
-            models.Index(fields=['community_group', 'status']),
-            models.Index(fields=['user', 'community_group']),
-        ]
-
-    def __str__(self):
-        return f'{self.user_id} {self.community_group_id} {self.status}'
-
-
 class CommunityBadgeDefinition(models.Model):
     """
     Community-level badge definition. e.g. first_post, posts_5, post_likes_100.
@@ -784,15 +621,6 @@ class CommunitySocialLink(models.Model):
 
     def __str__(self):
         return f'{self.community.name} — {self.platform}'
-
-
-@receiver(post_delete, sender=CommunityGroupAccess)
-def delete_join_requests_when_group_access_deleted(sender, instance, **kwargs):
-    """Remove join-request rows for this user+tier when CommunityGroupAccess is deleted (any path)."""
-    CommunityGroupJoinRequest.objects.filter(
-        user_id=instance.user_id,
-        community_group_id=instance.community_group_id,
-    ).delete()
 
 
 class LeaderboardPointAward(models.Model):
