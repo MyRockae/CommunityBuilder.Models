@@ -724,15 +724,36 @@ class CompanionMemberRequest(models.Model):
         return f'{self.request_type} {self.topic} ({self.community_id})'
 
 
+def default_free_plan_copy(community):
+    """Starter name, description, and benefits for a community's default free plan."""
+    return {
+        'name': 'Starter',
+        'description': (
+            'Our free plan.'
+        ),
+        'benefits': {
+            'items': [
+                'Join for free',
+                'Access the member home and community updates',
+                'Meet other members',
+                'Follow announcements from the community team',
+                'Upgrade later if you want a paid plan',
+            ],
+        },
+    }
+
+
 # Signal to create the default access group and Free membership plan
 @receiver(post_save, sender=Community)
 def create_default_community_group(sender, instance, created, **kwargs):
-    """Create a published Free plan when a community is created. Groups are optional."""
+    """Create a published Starter plan when a community is created. Groups are optional."""
     if created:
+        copy = default_free_plan_copy(instance)
         CommunityPlan.objects.create(
             community=instance,
-            name='Free',
-            description='Default free membership plan',
+            name=copy['name'],
+            description=copy['description'],
+            benefits=copy['benefits'],
             is_free=True,
             is_default=True,
             is_draft=False,
