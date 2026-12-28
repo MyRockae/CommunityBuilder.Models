@@ -59,7 +59,7 @@ class WalletStatus:
 
 class UserWallet(models.Model):
     """
-    Personal wallet for a user: country (checkout/gateway routing) and optional
+    Personal wallet for a user: payout country and optional
     payout destination (referrals / personal earnings).
     """
 
@@ -73,7 +73,7 @@ class UserWallet(models.Model):
         max_length=2,
         blank=True,
         null=True,
-        help_text='ISO 3166-1 alpha-2 country for checkout/gateway routing (null until set)',
+        help_text='ISO 3166-1 alpha-2 country for personal payout routing (null until set)',
     )
     legal_name = models.CharField(
         max_length=255,

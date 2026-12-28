@@ -27,6 +27,12 @@ class UserProfile(models.Model):
     date_of_birth = models.DateField(null=True, blank=True, help_text='User date of birth')
     country = models.CharField(max_length=100, null=True, blank=True, help_text='User country name')
     country_flag_url = models.URLField(blank=True, null=True, help_text='URL of the country flag')
+    buyer_country = models.CharField(
+        max_length=2,
+        blank=True,
+        null=True,
+        help_text='ISO 3166-1 alpha-2 country for catalog prices, currency, and buyer checkout routing (null until set)',
+    )
     thumbnail_url = models.URLField(blank=True, null=True)
     last_seen_at = models.DateTimeField(
         null=True,
@@ -85,7 +91,7 @@ class UserProfileSocialLink(models.Model):
 class UserAddress(models.Model):
     """
     Postal-style address lines for display (billing / residence).
-    Checkout country and payment-provider routing use UserWallet.country.
+    Checkout country and payment-provider routing use UserProfile.buyer_country.
     """
     user = models.ForeignKey(
         User,

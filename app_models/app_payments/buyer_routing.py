@@ -1,9 +1,10 @@
 """
 Resolve buyer country for catalog/checkout/gateway routing.
 
-Source: ``UserWallet.country`` (personal wallet). Country alone drives
+Source: ``UserProfile.buyer_country``. Country alone drives
 buyer display/charge currency selection and gateway routing (NG→Paystack,
-else Stripe). CommunityWallet.country is seller payout only.
+else Stripe). ``UserWallet.country`` and ``CommunityWallet.country`` are
+payout only.
 """
 
 from __future__ import annotations
@@ -40,20 +41,16 @@ def get_or_create_user_wallet(user):
 
 def resolve_buyer_country(user) -> Optional[str]:
     """
-    ISO-2 from ``UserWallet.country``, or None if missing.
-    Callers that need a catalog default should treat None as US/USD.
+    ISO-2 from ``UserProfile.buyer_country``, or None if missing.
+    No fallback to wallet, profile display country, or address country.
     """
     if user is None or not getattr(user, 'is_authenticated', True):
         return None
     if getattr(user, 'pk', None) is None:
         return None
-    from app_models.app_payments.models import UserWallet
+    from app_models.user_profile.models import UserProfile
 
-    wallet = (
-        UserWallet.objects.filter(user=user)
-        .order_by('-is_primary', '-updated_at')
-        .first()
-    )
-    if wallet is None:
+    profile = UserProfile.objects.filter(user=user).only('buyer_country').first()
+    if profile is None:
         return None
-    return normalize_country_code(getattr(wallet, 'country', None))
+    return normalize_country_code(getattr(profile, 'buyer_country', None))
