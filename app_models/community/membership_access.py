@@ -42,12 +42,96 @@ def is_pending_plan(membership):
     )
 
 
+def membership_has_entitled_plan(membership, now=None):
+    if membership is None:
+        return False
+    return (
+        get_active_plan_subscription(membership.user, membership.community, now=now)
+        is not None
+    )
+
+
 def can_enter_member_app(membership):
     if membership is None or membership.left_at is not None or membership.is_blocked:
         return False
     if is_staff_membership(membership):
         return True
-    return membership.status == CommunityMember.STATUS_ACTIVE
+    status = membership.status or CommunityMember.STATUS_ACTIVE
+    if status != CommunityMember.STATUS_ACTIVE:
+        return False
+    return membership_has_entitled_plan(membership)
+
+
+def sync_membership_plan_status(membership):
+    """Keep non-staff membership status aligned with the entitled plan."""
+    if membership is None or membership.left_at is not None or membership.is_blocked:
+        return membership
+    if is_staff_membership(membership):
+        return membership
+    if membership.status == CommunityMember.STATUS_PENDING_APPROVAL:
+        return membership
+    desired = (
+        CommunityMember.STATUS_ACTIVE
+        if membership_has_entitled_plan(membership)
+        else CommunityMember.STATUS_PENDING_PLAN
+    )
+    if membership.status != desired:
+        membership.status = desired
+        membership.save(update_fields=['status'])
+    return membership
+
+
+def membership_access_payload(membership, sync=True):
+    """Single access result for my-membership and community detail."""
+    if membership is None:
+        return None
+    if sync:
+        membership = sync_membership_plan_status(membership)
+    status_value = membership_status_value(membership)
+    entitled_plan_id = None
+    if not membership.is_blocked and membership.left_at is None:
+        subscription = get_active_plan_subscription(membership.user, membership.community)
+        if subscription and subscription.community_plan_id:
+            entitled_plan_id = subscription.community_plan_id
+    can_enter = can_enter_member_app(membership)
+    if (
+        not membership.is_blocked
+        and not is_staff_membership(membership)
+        and status_value == CommunityMember.STATUS_ACTIVE
+        and entitled_plan_id is None
+    ):
+        status_value = CommunityMember.STATUS_PENDING_PLAN
+        can_enter = False
+    return {
+        'id': membership.id,
+        'status': status_value,
+        'member_role': membership.role,
+        'can_enter': can_enter,
+        'entitled_plan_id': entitled_plan_id,
+        'is_pending_plan': status_value == CommunityMember.STATUS_PENDING_PLAN,
+    }
+
+
+def backfill_membership_plan_statuses():
+    """Set pending_plan / active from the current entitled plan for non-staff rows."""
+    updated_pending_plan = 0
+    updated_active = 0
+    rows = CommunityMember.objects.filter(left_at__isnull=True).exclude(
+        role__in=STAFF_ROLES
+    )
+    for membership in rows.iterator():
+        before = membership.status
+        sync_membership_plan_status(membership)
+        if membership.status == before:
+            continue
+        if membership.status == CommunityMember.STATUS_PENDING_PLAN:
+            updated_pending_plan += 1
+        elif membership.status == CommunityMember.STATUS_ACTIVE:
+            updated_active += 1
+    return {
+        'pending_plan': updated_pending_plan,
+        'active': updated_active,
+    }
 
 
 def subscription_is_entitled(subscription, now=None):
@@ -156,9 +240,14 @@ def get_entitled_plan_id(user, community, membership=None):
             .filter(user=user, community=community)
             .first()
         )
-    if membership is None or membership.is_blocked:
+    if membership is None or membership.is_blocked or is_pending_approval(membership):
         return None
-    if membership.status != CommunityMember.STATUS_ACTIVE and not is_staff_membership(membership):
+    if (
+        membership.status != CommunityMember.STATUS_ACTIVE
+        and membership.status != CommunityMember.STATUS_PENDING_PLAN
+        and not is_staff_membership(membership)
+        and membership.status
+    ):
         return None
     subscription = get_active_plan_subscription(user, community)
     if subscription and subscription.community_plan_id:
