@@ -9,6 +9,7 @@ class Forum(models.Model):
     community = models.ForeignKey(Community, on_delete=models.CASCADE, related_name='forums')
     name = models.CharField(max_length=255, help_text='Name of the forum (e.g., "General", "Announcements")')
     description = models.TextField(blank=True, null=True, help_text='Description of the forum')
+    avatar_url = models.URLField(blank=True, null=True, help_text='Optional forum profile image')
     restrict_posting_to_owners_moderators = models.BooleanField(default=False, help_text='If true, only owners and moderators can post on this forum. If false, all members can post.')
     community_groups = models.ManyToManyField(CommunityGroup, related_name='forums', blank=True, help_text='Community groups (tiers) that have access to this forum')
     community_plans = models.ManyToManyField(CommunityPlan, related_name='forums', blank=True, help_text='Membership plans that have direct access to this forum')

@@ -21,6 +21,7 @@ class AppSubscriptionTier(models.Model):
 
     tier_name = models.CharField(max_length=50, choices=TIER_CHOICES, unique=True, help_text='Tier identifier')
     display_name = models.CharField(max_length=255, help_text='Display name for the tier')
+    description = models.TextField(blank=True, help_text='Optional marketing description for the tier')
 
     entitlements = models.JSONField(
         default=dict,
