@@ -17,7 +17,6 @@ LIMIT_KEYS = frozenset(
         "max_community_groups",
         "max_community_plans",
         "min_active_community_plans",
-        "max_quiz_generations_per_month",
         "max_forums",
         "max_courses",
         "max_classrooms",
