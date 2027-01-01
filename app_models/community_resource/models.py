@@ -52,6 +52,14 @@ class CommunityDriveConnection(models.Model):
         help_text='Google Drive folder id for new store digital downloads',
     )
     store_folder_name = models.CharField(max_length=512, blank=True, default='')
+    resource_folder_confirmed = models.BooleanField(
+        default=False,
+        help_text='True after the owner confirms the Resources folder or My Drive',
+    )
+    store_folder_confirmed = models.BooleanField(
+        default=False,
+        help_text='True after the owner confirms the Store folder or My Drive',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
