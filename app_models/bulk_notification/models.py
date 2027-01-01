@@ -434,3 +434,87 @@ class UserInboxNotification(models.Model):
 
     def __str__(self):
         return f'{self.event_type} -> user={self.user_id} community={self.community_id}'
+
+
+class PushPlatform(models.TextChoices):
+    IOS = 'ios', 'iOS'
+    ANDROID = 'android', 'Android'
+
+
+class UserPushDevice(models.Model):
+    """
+    One Expo push token per app install. Reassigned when the same device logs
+    into another account so the previous user stops receiving that phone's alerts.
+    """
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='push_devices',
+    )
+    token = models.CharField(max_length=255, unique=True)
+    platform = models.CharField(max_length=16, choices=PushPlatform.choices)
+    app_version = models.CharField(max_length=32, blank=True, default='')
+    last_seen_at = models.DateTimeField()
+    disabled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'UserPushDevice'
+        verbose_name = 'User push device'
+        verbose_name_plural = 'User push devices'
+        indexes = [
+            models.Index(fields=['user', 'disabled_at'], name='push_device_user_active_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.platform} user={self.user_id}'
+
+
+class PushDelivery(models.Model):
+    """
+    One Expo send per batch, recipient, and device. Unique so a Celery retry
+    cannot buzz the same phone twice for the same notification batch.
+    """
+
+    batch = models.ForeignKey(
+        NotificationBatch,
+        on_delete=models.CASCADE,
+        related_name='push_deliveries',
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='push_deliveries',
+    )
+    device = models.ForeignKey(
+        UserPushDevice,
+        on_delete=models.CASCADE,
+        related_name='deliveries',
+    )
+    ticket_id = models.CharField(max_length=64, blank=True, default='')
+    error = models.TextField(blank=True, default='')
+    sent_at = models.DateTimeField(null=True, blank=True)
+    receipt_checked_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'PushDelivery'
+        verbose_name = 'Push delivery'
+        verbose_name_plural = 'Push deliveries'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['batch', 'user', 'device'],
+                name='push_delivery_batch_user_device_uq',
+            ),
+        ]
+        indexes = [
+            models.Index(fields=['ticket_id'], name='push_delivery_ticket_idx'),
+            models.Index(
+                fields=['receipt_checked_at', 'sent_at'],
+                name='push_delivery_receipt_idx',
+            ),
+        ]
+
+    def __str__(self):
+        return f'push batch={self.batch_id} user={self.user_id} device={self.device_id}'
